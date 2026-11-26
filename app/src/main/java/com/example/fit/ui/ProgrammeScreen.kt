@@ -21,11 +21,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,7 +38,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -129,7 +126,6 @@ fun ProgrammeScreen(
     val selectedExercise by viewModel.selectedExercise.observeAsState(null)
     val selectedExerciseLog by viewModel.selectedExerciseLog.observeAsState(null)
     val exerciseHistory by viewModel.exerciseHistory.observeAsState(emptyList())
-    val showTable by viewModel.showTable.observeAsState(false)
     val showHistory by viewModel.showHistory.observeAsState(false)
     val initialDay by viewModel.initialDay.observeAsState(null)
 
@@ -171,7 +167,6 @@ fun ProgrammeScreen(
                 viewModel.selectedDay.value = days[0]
             }
             viewModel.selectedExercise.value = null
-            viewModel.showTable.value = false
         }
     }
 
@@ -265,37 +260,18 @@ fun ProgrammeScreen(
                     log = logsByExerciseId[exercise.id],
                     onClick = {
                         viewModel.selectedExercise.value = exercise
-                        viewModel.showTable.value = false
                         viewModel.showHistory.value = false
                     },
                     onLongPress = {
                         viewModel.selectedExercise.value = exercise
-                        viewModel.showTable.value = false
                         viewModel.showHistory.value = true
-                    }
-                )
-            }
-            item {
-                ShowTableButton(
-                    isSelected = showTable,
-                    onClick = {
-                        viewModel.selectedExercise.value = null
-                        viewModel.showTable.value = true
                     }
                 )
             }
         }
 
-        // 3. Detail panel or table
-        if (showTable) {
-            ExerciseTable(
-                exercises = exercises,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 0.dp)
-            )
-        } else if (selectedExercise != null) {
+        // 3. Detail panel
+        if (selectedExercise != null) {
             ExerciseDetail(
                 exercise = selectedExercise!!,
                 existingLog = selectedExerciseLog,
@@ -585,7 +561,8 @@ private fun DayDropdown(
     val isComplete = selectedDay != null && selectedDay in completedDays
     val label = if (days.isNotEmpty() && selectedIndex in days.indices) {
         val base = "D${selectedIndex + 1}: ${days[selectedIndex]}"
-        if (isComplete) "$base \u2713" else base
+        // Leading, so a truncated day name can't hide it
+        if (isComplete) "\u2713 $base" else base
     } else {
         "Day"
     }
@@ -618,14 +595,11 @@ private fun DayDropdown(
                 days.forEachIndexed { index, day ->
                     val dayComplete = day in completedDays
                     DropdownMenuItem(
-                        text = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Day ${index + 1}: $day")
-                                if (dayComplete) {
-                                    Text(" \u2713", color = SuccessGreen, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        },
+                        text = { Text("Day ${index + 1}: $day") },
+                        // A trailing slot keeps its width when a long day name wraps
+                        trailingIcon = if (dayComplete) {
+                            { Text("\u2713", color = SuccessGreen, fontWeight = FontWeight.Bold) }
+                        } else null,
                         onClick = {
                             onSelected(index)
                             expanded = false
@@ -713,22 +687,6 @@ private fun ExerciseListItem(
             }
         }
     }
-}
-
-@Composable
-private fun ShowTableButton(
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Text(
-        text = "Show Table",
-        color = if (isSelected) Color.White else TextSecondary,
-        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-        fontSize = 14.sp,
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    )
 }
 
 @Composable
@@ -1027,56 +985,6 @@ private fun ExerciseDetail(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text("SKIP", fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExerciseTable(
-    exercises: List<Exercise>,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier
-    ) {
-        Column {
-            // Header row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("#", fontWeight = FontWeight.Bold, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(32.dp))
-                Text("EXERCISE", fontWeight = FontWeight.Bold, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text("SETS", fontWeight = FontWeight.Bold, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(48.dp))
-                Text("REPS", fontWeight = FontWeight.Bold, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(72.dp))
-                Text("RPE", fontWeight = FontWeight.Bold, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(56.dp))
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-
-            LazyColumn {
-                itemsIndexed(exercises) { _, exercise ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("${exercise.orderIndex}", color = TextSecondary, fontSize = 14.sp, modifier = Modifier.width(32.dp))
-                        Text(exercise.exerciseName, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Text("${exercise.sets}", color = Color.White, fontSize = 14.sp, modifier = Modifier.width(48.dp))
-                        Text(exercise.reps, color = Color.White, fontSize = 14.sp, modifier = Modifier.width(72.dp))
-                        Text(exercise.rpe, color = TextSecondary, fontSize = 14.sp, modifier = Modifier.width(56.dp))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                 }
             }
         }

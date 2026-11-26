@@ -70,8 +70,8 @@ class PreloadProgrammesTest {
     }
 
     @Test
-    fun `bundled programmes list has 4 entries`() {
-        assertEquals(4, ProgrammeRepository.BUNDLED_PROGRAMMES.size)
+    fun `bundled programmes list has 6 entries`() {
+        assertEquals(6, ProgrammeRepository.BUNDLED_PROGRAMMES.size)
     }
 
     @Test

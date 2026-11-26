@@ -185,37 +185,23 @@ class ProgrammeRepository(
         // Fix 4x day names that were preloaded without #2 suffixes
         repair4xDayNames()
 
-        // Deduplicate exercises that may have been doubled by previous versions
-        deduplicateExercises()
-
         for ((name, assetFile) in BUNDLED_PROGRAMMES) {
-            if (programmeExists(name)) continue
             val json = context.assets.open(assetFile).bufferedReader().use { it.readText() }
             val exercises = parseProgramme(json).map { it.copy(programmeName = name) }
+            if (programmeExists(name)) {
+                // Previous versions could double the rows: keep the lowest IDs, drop the rest
+                if (dao.countByProgramme(name) > exercises.size) {
+                    dao.deduplicateByProgramme(name, exercises.size)
+                }
+                continue
+            }
             dao.insertAll(exercises)
             programmeDao.upsert(Programme(name = name, importedAt = Instant.now().toString()))
         }
     }
 
-    private suspend fun deduplicateExercises() {
-        for ((name, _) in BUNDLED_PROGRAMMES) {
-            val expected = when {
-                name.contains("2x") -> 180
-                name.contains("3x") -> 240
-                name.contains("4x") -> 288
-                name.contains("5x") -> 324
-                else -> continue
-            }
-            val actual = dao.countByProgramme(name)
-            if (actual > expected) {
-                // Delete duplicates: keep the lowest IDs, remove the rest
-                dao.deduplicateByProgramme(name, expected)
-            }
-        }
-    }
-
     private suspend fun repair4xDayNames() {
-        val name4x = BUNDLED_PROGRAMMES.firstOrNull { it.first.contains("4x") }?.first ?: return
+        val name4x = "essentials_4x"
         val count = dao.countByProgramme(name4x)
         if (count == 0) return
 
@@ -260,6 +246,8 @@ class ProgrammeRepository(
             "essentials_3x.json",
             "essentials_4x.json",
             "essentials_5x.json",
+            "full_body_4x.json",
+            "full_body_5x.json",
         ).map { ProgrammeNameNormalizer.normalize(it) to it }
 
         fun parseProgramme(json: String): List<Exercise> {

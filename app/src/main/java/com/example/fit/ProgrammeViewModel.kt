@@ -33,7 +33,6 @@ class ProgrammeViewModel(app: Application) : AndroidViewModel(app) {
     val programmeName = MutableLiveData("")
 
     val selectedExercise = MutableLiveData<Exercise?>()
-    val showTable = MutableLiveData(false)
     val showHistory = MutableLiveData(false)
     val initialDay = MutableLiveData<DayInfo?>()
 
@@ -169,7 +168,6 @@ class ProgrammeViewModel(app: Application) : AndroidViewModel(app) {
                 selectedWeek.value = null
                 selectedDay.value = null
                 selectedExercise.value = null
-                showTable.value = false
                 showHistory.value = false
             } catch (e: Exception) {
                 Log.e("ProgrammeViewModel", "Failed to delete programme", e)

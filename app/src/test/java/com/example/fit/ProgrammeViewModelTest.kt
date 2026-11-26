@@ -373,7 +373,6 @@ class ProgrammeViewModelTest {
         advanceUntilIdle()
         viewModel.selectedWeek.value = 1
         viewModel.selectedDay.value = "Day A"
-        viewModel.showTable.value = true
         viewModel.showHistory.value = true
         advanceUntilIdle()
         val ex = viewModel.exercises.observeOnce()!!.first()
@@ -387,7 +386,6 @@ class ProgrammeViewModelTest {
         assertNull(viewModel.selectedWeek.value)
         assertNull(viewModel.selectedDay.value)
         assertNull(viewModel.selectedExercise.value)
-        assertEquals(false, viewModel.showTable.value)
         assertEquals(false, viewModel.showHistory.value)
         assertEquals(false, viewModel.hasProgramme.observeOnce())
     }

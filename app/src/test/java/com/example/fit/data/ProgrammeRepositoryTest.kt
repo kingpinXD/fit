@@ -402,6 +402,31 @@ class ProgrammeRepositoryTest {
         assertTrue(names.contains("essentials_5x"))
     }
 
+    // --- preloadProgrammes ---
+
+    @Test
+    fun `preloadProgrammes loads high frequency full body 4x and 5x in full`() = runTest {
+        repo.preloadProgrammes()
+
+        assertEquals(301, db.exerciseDao().countByProgramme("full_body_4x"))
+        assertEquals(361, db.exerciseDao().countByProgramme("full_body_5x"))
+        val week1Days = db.exerciseDao().getAllExercises("full_body_5x")
+            .filter { it.weekNumber == 1 }.map { it.dayName }.distinct()
+        assertEquals(
+            listOf("Lower Focused", "Chest Focused", "Back Focused", "Lower Focused 2", "Deltoid Focused"),
+            week1Days
+        )
+    }
+
+    @Test
+    fun `preloadProgrammes is idempotent across restarts`() = runTest {
+        repo.preloadProgrammes()
+        repo.preloadProgrammes()
+
+        assertEquals(301, db.exerciseDao().countByProgramme("full_body_4x"))
+        assertEquals(288, db.exerciseDao().countByProgramme("essentials_4x"))
+    }
+
     // --- getAvailableProgrammes ---
 
     @Test

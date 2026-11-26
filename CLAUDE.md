@@ -1,5 +1,7 @@
 # Fit - Fitness Tracking App
 
+> ⛔ **Personal project.** Never post anything about this repo to Slack: no review requests, no DMs, no PR mentions. No reviewers are requested.
+
 ## Tech Stack
 - **Language:** Kotlin
 - **Build:** Gradle 8.5 with Kotlin DSL, AGP 8.2.2, KSP 1.9.22-1.0.17
