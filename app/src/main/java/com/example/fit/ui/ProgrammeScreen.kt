@@ -12,18 +12,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +59,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlin.math.roundToInt
 import com.example.fit.ProgrammeViewModel
 import com.example.fit.data.DayInfo
 import com.example.fit.data.Exercise
@@ -104,6 +108,22 @@ internal fun parseDefaultRpe(rpe: String): Int {
     return trimmed.toIntOrNull()?.coerceIn(1, 10) ?: 5
 }
 
+private val SHORT_EQUIPMENT = mapOf(
+    "Barbell" to "BB", "Dumbbell" to "DB",
+    "Machine" to "MN", "Each Side" to "ES",
+    "Cables" to "CB", "Body Weight" to "BW"
+)
+
+private val NAME_ABBREVIATION = Regex("\\b(Barbell|Dumbbell)\\b")
+
+/** "Barbell Bench Press" -> "BB Bench Press". Only whole words, so "Barbells" stays. */
+internal fun shortExerciseName(name: String): String =
+    NAME_ABBREVIATION.replace(name) { SHORT_EQUIPMENT.getValue(it.value) }
+
+private const val SIDE_BY_SIDE_MIN_WIDTH_DP = 440
+
+internal fun isSideBySide(widthDp: Float): Boolean = widthDp >= SIDE_BY_SIDE_MIN_WIDTH_DP
+
 @Composable
 fun ProgrammeScreen(
     viewModel: ProgrammeViewModel = viewModel(),
@@ -133,44 +153,163 @@ fun ProgrammeScreen(
         exerciseLogs.associateBy { it.exerciseId }
     }
 
-    var selectedWeekIndex by remember { mutableIntStateOf(0) }
-    var selectedDayIndex by remember { mutableIntStateOf(0) }
-    var initialSelectionDone by remember { mutableStateOf(false) }
+    val selectedWeek by viewModel.selectedWeek.observeAsState()
+    val selectedDay by viewModel.selectedDay.observeAsState()
+    val selectedWeekIndex = weeks.indexOf(selectedWeek)
+    val selectedDayIndex = days.indexOf(selectedDay)
+    var userChangedWeek by remember { mutableStateOf(false) }
     var prefillEntry by remember { mutableStateOf<ExerciseHistoryEntry?>(null) }
 
-    // When weeks load, select the initial week (from incomplete day or fallback to last)
     LaunchedEffect(weeks, initialDay) {
-        if (weeks.isNotEmpty() && viewModel.selectedWeek.value == null) {
-            val targetWeek = initialDay?.weekNumber ?: weeks.last()
-            val weekIdx = weeks.indexOf(targetWeek).coerceAtLeast(0)
-            viewModel.selectedWeek.value = weeks[weekIdx]
-            selectedWeekIndex = weekIdx
+        selectWeek(weeks, viewModel.selectedWeek.value, initialDay)?.let { viewModel.selectedWeek.value = it }
+    }
+
+    // Keyed on the week as well: weeks often share day names, so the day list alone may not change
+    LaunchedEffect(selectedWeek, days) {
+        val selection = selectDay(
+            days = days,
+            currentDay = viewModel.selectedDay.value,
+            selectedWeek = viewModel.selectedWeek.value,
+            initialDay = initialDay,
+            userChangedWeek = userChangedWeek
+        ) ?: return@LaunchedEffect
+        userChangedWeek = false
+        viewModel.selectedDay.value = selection.day
+        if (!selection.keepExercise) viewModel.selectedExercise.value = null
+    }
+
+    val weekDropdown: @Composable (Modifier, Boolean) -> Unit = { modifier, showCaption ->
+        WeekDropdown(
+            weeks = weeks,
+            completedWeeks = completedWeeks,
+            selectedIndex = selectedWeekIndex,
+            onSelected = onSelected@{ index ->
+                if (weeks[index] == viewModel.selectedWeek.value) return@onSelected
+                userChangedWeek = true
+                viewModel.selectedWeek.value = weeks[index]
+            },
+            modifier = modifier,
+            showCaption = showCaption
+        )
+    }
+
+    val dayDropdown: @Composable (Modifier, Boolean) -> Unit = { modifier, showCaption ->
+        DayDropdown(
+            days = days,
+            completedDays = completedDays,
+            selectedIndex = selectedDayIndex,
+            onSelected = { index -> viewModel.selectedDay.value = days[index] },
+            modifier = modifier,
+            showCaption = showCaption
+        )
+    }
+
+    val settingsButton: @Composable () -> Unit = {
+        IconButton(onClick = onNavigateToSettings) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = "Settings",
+                tint = Color.White
+            )
         }
     }
 
-    // When days change, select the initial day (from incomplete day or fallback to last)
-    LaunchedEffect(days) {
-        if (days.isNotEmpty()) {
-            if (!initialSelectionDone && initialDay != null && viewModel.selectedWeek.value == initialDay?.weekNumber) {
-                val dayIdx = days.indexOf(initialDay!!.dayName).coerceAtLeast(0)
-                selectedDayIndex = dayIdx
-                viewModel.selectedDay.value = days[dayIdx]
-                initialSelectionDone = true
-            } else if (!initialSelectionDone && initialDay == null) {
-                // All complete -- select last day
-                selectedDayIndex = days.lastIndex
-                viewModel.selectedDay.value = days.last()
-                initialSelectionDone = true
-            } else {
-                // User manually switched week -- select first day
-                selectedDayIndex = 0
-                viewModel.selectedDay.value = days[0]
+    val exerciseItem: @Composable (Exercise, String, Int) -> Unit = { exercise, name, maxLines ->
+        ExerciseListItem(
+            exercise = exercise,
+            isSelected = exercise.id == selectedExercise?.id,
+            log = logsByExerciseId[exercise.id],
+            onClick = {
+                viewModel.selectedExercise.value = exercise
+                viewModel.showHistory.value = false
+            },
+            onLongPress = {
+                viewModel.selectedExercise.value = exercise
+                viewModel.showHistory.value = true
+            },
+            name = name,
+            maxLines = maxLines
+        )
+    }
+
+    val detail: @Composable (Modifier) -> Unit = { modifier ->
+        selectedExercise?.let { exercise ->
+            ExerciseDetail(
+                exercise = exercise,
+                existingLog = selectedExerciseLog,
+                prefill = prefillEntry,
+                onPrefillConsumed = { prefillEntry = null },
+                onDone = { weight, equipment, comments, rpe ->
+                    viewModel.markDone(exercise, weight, equipment, comments, rpe)
+                    viewModel.showHistory.value = false
+                    advanceToNext(exercises, exercise, viewModel)
+                },
+                onSkip = {
+                    viewModel.markSkipped(exercise)
+                    viewModel.showHistory.value = false
+                    advanceToNext(exercises, exercise, viewModel)
+                },
+                modifier = modifier
+            )
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    if (isSideBySide(maxWidth.value)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Day names ("D1: Lower Focused") are longer than "Week 10"
+                weekDropdown(Modifier.weight(0.75f), false)
+                dayDropdown(Modifier.weight(1.25f), false)
+                settingsButton()
             }
-            viewModel.selectedExercise.value = null
-        }
-    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(exercises, key = { it.id }) { exercise ->
+                        exerciseItem(exercise, shortExerciseName(exercise.exerciseName), 2)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(2f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    if (selectedExercise == null) {
+                        Text(
+                            text = "Select an exercise",
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                    detail(Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                }
+            }
+        }
+    } else {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -190,13 +329,7 @@ fun ProgrammeScreen(
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
-            IconButton(onClick = onNavigateToSettings) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Settings",
-                    tint = Color.White
-                )
-            }
+            settingsButton()
         }
 
         // 1. Dropdown row
@@ -216,28 +349,10 @@ fun ProgrammeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    WeekDropdown(
-                        weeks = weeks,
-                        completedWeeks = completedWeeks,
-                        selectedIndex = selectedWeekIndex,
-                        onSelected = { index ->
-                            selectedWeekIndex = index
-                            viewModel.selectedWeek.value = weeks[index]
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    weekDropdown(Modifier.fillMaxWidth(), true)
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    DayDropdown(
-                        days = days,
-                        completedDays = completedDays,
-                        selectedIndex = selectedDayIndex,
-                        onSelected = { index ->
-                            selectedDayIndex = index
-                            viewModel.selectedDay.value = days[index]
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    dayDropdown(Modifier.fillMaxWidth(), true)
                 }
             }
         }
@@ -254,44 +369,17 @@ fun ProgrammeScreen(
         ) {
             items(exercises.size) { index ->
                 val exercise = exercises[index]
-                ExerciseListItem(
-                    exercise = exercise,
-                    isSelected = exercise.id == selectedExercise?.id,
-                    log = logsByExerciseId[exercise.id],
-                    onClick = {
-                        viewModel.selectedExercise.value = exercise
-                        viewModel.showHistory.value = false
-                    },
-                    onLongPress = {
-                        viewModel.selectedExercise.value = exercise
-                        viewModel.showHistory.value = true
-                    }
-                )
+                exerciseItem(exercise, exercise.exerciseName, 1)
             }
         }
 
         // 3. Detail panel
-        if (selectedExercise != null) {
-            ExerciseDetail(
-                exercise = selectedExercise!!,
-                existingLog = selectedExerciseLog,
-                prefill = prefillEntry,
-                onPrefillConsumed = { prefillEntry = null },
-                onDone = { weight, equipment, comments, rpe ->
-                    viewModel.markDone(selectedExercise!!, weight, equipment, comments, rpe)
-                    viewModel.showHistory.value = false
-                    advanceToNext(exercises, selectedExercise!!, viewModel)
-                },
-                onSkip = {
-                    viewModel.markSkipped(selectedExercise!!)
-                    viewModel.showHistory.value = false
-                    advanceToNext(exercises, selectedExercise!!, viewModel)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-        }
+        detail(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+    }
     }
 
     // History overlay (rendered above everything)
@@ -489,7 +577,8 @@ private fun WeekDropdown(
     completedWeeks: List<Int>,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showCaption: Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedWeek = weeks.getOrNull(selectedIndex)
@@ -501,13 +590,15 @@ private fun WeekDropdown(
     }
 
     Column(modifier = modifier) {
-        Text(
-            text = "WEEK",
-            color = TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
+        if (showCaption) {
+            Text(
+                text = "WEEK",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
         ExposedDropdownMenuBox(
             expanded = expanded,
             onExpandedChange = { expanded = it },
@@ -554,7 +645,8 @@ private fun DayDropdown(
     completedDays: List<String>,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showCaption: Boolean
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedDay = days.getOrNull(selectedIndex)
@@ -568,13 +660,15 @@ private fun DayDropdown(
     }
 
     Column(modifier = modifier) {
-        Text(
-            text = "DAY",
-            color = TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(bottom = 4.dp)
-        )
+        if (showCaption) {
+            Text(
+                text = "DAY",
+                color = TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
         ExposedDropdownMenuBox(
             expanded = expanded,
             onExpandedChange = { expanded = it },
@@ -618,7 +712,9 @@ private fun ExerciseListItem(
     isSelected: Boolean,
     log: ExerciseLog?,
     onClick: () -> Unit,
-    onLongPress: () -> Unit
+    onLongPress: () -> Unit,
+    name: String,
+    maxLines: Int
 ) {
     val bgColor = if (isSelected) {
         MaterialTheme.colorScheme.surfaceVariant
@@ -662,11 +758,11 @@ private fun ExerciseListItem(
                 modifier = Modifier.padding(end = 4.dp)
             )
             Text(
-                text = exercise.exerciseName,
+                text = name,
                 color = Color.White,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                 fontSize = 11.sp,
-                maxLines = 1,
+                maxLines = maxLines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
@@ -711,10 +807,10 @@ private fun ExerciseDetail(
     var isEs by remember(exercise.id, existingLog) { mutableStateOf("Each Side" in existingEquipment) }
     var isCables by remember(exercise.id, existingLog) { mutableStateOf("Cables" in existingEquipment) }
     var isBodyWt by remember(exercise.id, existingLog) { mutableStateOf("Body Weight" in existingEquipment) }
+    val scale = scaleFor(exercise.rpe)
     var rpeValue by remember(exercise.id, existingLog) {
         mutableFloatStateOf(
-            existingLog?.observedRpe?.toIntOrNull()?.toFloat()
-                ?: parseDefaultRpe(exercise.rpe).toFloat()
+            (observedValue(existingLog?.observedRpe, scale) ?: defaultValue(scale, exercise.rpe)).toFloat()
         )
     }
     var comments by remember(exercise.id, existingLog) { mutableStateOf(existingLog?.userComments ?: "") }
@@ -729,7 +825,7 @@ private fun ExerciseDetail(
             isEs = "Each Side" in prefillEquipment
             isCables = "Cables" in prefillEquipment
             isBodyWt = "Body Weight" in prefillEquipment
-            rpeValue = prefill.observedRpe.toIntOrNull()?.toFloat() ?: rpeValue
+            rpeValue = observedValue(prefill.observedRpe, scale)?.toFloat() ?: rpeValue
             comments = prefill.userComments
             onPrefillConsumed()
         }
@@ -784,7 +880,7 @@ private fun ExerciseDetail(
             }
 
             // Working sets line
-            val rpeStr = if (exercise.rpe.isNotBlank()) " | RPE: ${exercise.rpe}" else ""
+            val rpeStr = if (exercise.rpe.isNotBlank()) " | ${intensityLabel(exercise.rpe)}" else ""
             val restStr = if (exercise.rest.isNotBlank()) " | Rest: ${exercise.rest}" else ""
             Text(
                 text = "Working: ${exercise.sets} sets \u00D7 ${exercise.reps}$rpeStr$restStr",
@@ -900,9 +996,13 @@ private fun ExerciseDetail(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("RPE", color = TextSecondary, fontSize = 12.sp)
                     Text(
-                        text = "${rpeValue.toInt()}",
+                        text = scale.label,
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Text(
+                        text = format(scale, rpeValue),
                         color = Color.White,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -911,8 +1011,8 @@ private fun ExerciseDetail(
                 Slider(
                     value = rpeValue,
                     onValueChange = { rpeValue = it },
-                    valueRange = 1f..10f,
-                    steps = 8,
+                    valueRange = scale.range,
+                    steps = scale.steps,
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
                         activeTrackColor = Color.White,
@@ -924,10 +1024,10 @@ private fun ExerciseDetail(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    (1..10).forEach { i ->
+                    scale.ticks.forEach { i ->
                         Text(
                             text = "$i",
-                            color = if (i == rpeValue.toInt()) Color.White else TextSecondary,
+                            color = if (i == rpeValue.roundToInt()) Color.White else TextSecondary,
                             fontSize = 9.sp
                         )
                     }
@@ -963,7 +1063,7 @@ private fun ExerciseDetail(
                             if (isCables) "Cables" else null,
                             if (isBodyWt) "Body Weight" else null
                         ).joinToString(",")
-                        onDone(weight, equipment, comments, rpeValue.toInt().toString())
+                        onDone(weight, equipment, comments, format(scale, rpeValue))
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = SuccessGreen,
@@ -1105,11 +1205,6 @@ private fun HistoryOverlay(
 @Composable
 private fun HistoryCard(entry: ExerciseHistoryEntry, onLongPress: () -> Unit = {}) {
     val equipmentTags = entry.equipmentType.split(",").filter { it.isNotBlank() }
-    val shortEquipment = mapOf(
-        "Barbell" to "BB", "Dumbbell" to "DB",
-        "Machine" to "MN", "Each Side" to "ES",
-        "Cables" to "CB", "Body Weight" to "BW"
-    )
 
     Card(
         colors = CardDefaults.cardColors(
@@ -1157,10 +1252,10 @@ private fun HistoryCard(entry: ExerciseHistoryEntry, onLongPress: () -> Unit = {
 
             // RPE + Equipment chips
             if (entry.observedRpe.isNotBlank()) {
-                HistoryChip(entry.observedRpe, RpePurple)
+                HistoryChip(intensityLabel(entry.observedRpe), RpePurple)
             }
             equipmentTags.forEach { tag ->
-                HistoryChip(shortEquipment[tag] ?: tag, EquipmentGreen)
+                HistoryChip(SHORT_EQUIPMENT[tag] ?: tag, EquipmentGreen)
             }
 
             // Comments (pushed to end)
